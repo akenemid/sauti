@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; media-src 'self' blob:; img-src 'self' data:; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Sauti Écoute</title>
+<meta name="description" content="Écoute en direct et traduction des langues d’Afrique de l’Ouest et d’Europe.">
+<meta name="theme-color" content="#2238D6">
+<meta name="color-scheme" content="light dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sauti">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gentium+Plus:ital,wght@0,400;0,700;1,400&amp;family=Noto+Sans:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="sauti.css?h=d9caebdbee">
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="#ecoute"><span class="wordmark">Sauti</span><span class="tagline">Écoute en direct</span></a>
+  </div>
+  <nav class="tabs" aria-label="Sections">
+    <a href="#ecoute" aria-current="page">Écoute</a>
+    <a href="#essais">Essais</a>
+    <a href="#guide">Guide</a>
+    <a href="#reglages">Réglages</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section id="v-ecoute" class="view" aria-label="Écoute">
+    <div class="pair">
+      <button class="pair-side" id="btnMine" type="button"><span class="eyebrow">Ma langue</span><span class="pair-name" id="mineName">Français</span></button>
+      <button class="pair-swap" id="btnSwap" type="button" aria-label="Inverser les deux langues"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg></button>
+      <button class="pair-side right" id="btnOther" type="button"><span class="eyebrow">Interlocuteur</span><span class="pair-name" id="otherName">Automatique</span><span class="pair-sub" id="otherSub"></span></button>
+    </div>
+    <div id="banner" class="banner" hidden></div>
+    <div id="empty" class="empty">
+      <strong>Chaque phrase entendue s’affiche ici, traduite.</strong>
+      Appuyez sur Écouter et posez l’appareil près de la personne qui parle. Sauti découpe la parole phrase par phrase, reconnaît la langue et traduit vers la vôtre.
+    </div>
+    <ol id="timeline" class="timeline" aria-label="Passages entendus, du plus récent au plus ancien"></ol>
+    <div id="tlFoot" class="tl-foot" hidden><span id="tlCount"></span><button class="link quiet" id="btnClear" type="button">Effacer l’historique</button></div>
+  </section>
+
+  <section id="v-essais" class="view" hidden aria-label="Essais">
+    <h1 class="view-title">Essais</h1>
+    <p class="lede">Quatre voix réelles (haoussa, swahili, yoruba, anglais) passent par la chaîne que vous avez réglée. Chaque résultat est comparé à une traduction de référence faite par des traducteurs professionnels.</p>
+    <div class="bench-bar">
+      <button class="primary" id="btnBench" type="button">Lancer l’essai</button>
+      <button class="secondary" id="btnBenchCopy" type="button" hidden>Copier le rapport</button>
+      <span class="bench-sum" id="benchSum"></span>
+    </div>
+    <div id="benchList"></div>
+    <p class="stamp">Enregistrements&nbsp;: corpus FLEURS (Google, licence CC&nbsp;BY&nbsp;4.0). Références&nbsp;: FLORES-200 (CC&nbsp;BY-SA&nbsp;4.0).</p>
+  </section>
+
+  <section id="v-guide" class="view guide" hidden aria-label="Guide">
+    <h1 class="view-title">Guide</h1>
+    <section>
+  <h2>Trois façons d’écouter</h2>
+  <ul>
+    <li><strong>Face à face.</strong> Posez l’appareil entre vous et appuyez sur Écouter. Chaque phrase s’affiche, traduite, quelques secondes après la pause qui la termine.</li>
+    <li><strong>Appel téléphonique.</strong> Mettez l’appel sur haut-parleur et posez à côté un <em>second</em> appareil qui fait tourner Sauti. Le téléphone qui passe l’appel ne peut pas s’écouter lui-même&nbsp;: Android et iOS réservent le micro à l’appel et ne livrent que du silence aux autres applications.</li>
+    <li><strong>Appel sur ordinateur.</strong> Dans Chrome ou Edge, pour un appel WhatsApp Web, Meet ou Teams&nbsp;: choisissez «&nbsp;Onglet du navigateur&nbsp;», désignez l’onglet de l’appel et cochez le partage du son.</li>
+  </ul>
+  <p>Pour répondre dans la langue de l’autre&nbsp;: touchez le clavier, écrivez votre phrase, puis «&nbsp;Montrer&nbsp;» affiche la traduction en grand.</p>
+  <p>En lieu bruyant, rapprochez l’appareil de la personne qui parle. Un passage dont le texte reconnu ne ressemble à aucune langue est marqué «&nbsp;mal entendu&nbsp;» et n’est pas traduit&nbsp;: faites répéter.</p>
+</section>
+<section>
+  <h2>Les moteurs</h2>
+  <p>Sauti assemble trois briques. Vous choisissez dans Réglages lesquelles relier.</p>
+  <ul>
+    <li><strong>Gemini</strong> écoute le son et rend la langue, la transcription et la traduction en un seul appel. Rien à installer. Le mooré, le dioula et le twi ne figurent pas dans la liste des langues vocales que Google garantit.</li>
+    <li><strong>Serveur Sauti</strong> transcrit sur votre propre machine avec Omnilingual ASR (Meta, licence Apache&nbsp;2.0), l’un des rares moteurs ouverts qui écrivent le mooré, puis reconnaît la langue parmi 77.</li>
+    <li><strong>Claude</strong> traduit le texte transcrit ou saisi et signale ses doutes.</li>
+  </ul>
+</section>
+<section>
+  <h2>Fiabilité mesurée</h2>
+  <p>Transcription par le serveur Sauti (modèle 1B) sur 8 enregistrements réels par langue, sans indiquer la langue au moteur. Plus le taux est bas, mieux c’est.</p>
+  <table class="measure">
+    <thead><tr><th>Langue</th><th>Caractères faux</th><th>Lecture</th></tr></thead>
+    <tbody>
+      <tr><td>Swahili</td><td>2,8&nbsp;%</td><td>Fiable</td></tr>
+      <tr><td>Mooré</td><td>3,1&nbsp;%</td><td>Fiable sur texte lu&nbsp;; à confirmer en conversation</td></tr>
+      <tr><td>Anglais</td><td>3,7&nbsp;%</td><td>Fiable</td></tr>
+      <tr><td>Français</td><td>4,7&nbsp;%</td><td>Fiable</td></tr>
+      <tr><td>Haoussa</td><td>6,7&nbsp;%</td><td>Bon</td></tr>
+      <tr><td>Wolof</td><td>11,6&nbsp;%</td><td>Moyen</td></tr>
+      <tr><td>Yoruba</td><td>13,6&nbsp;% (5,0&nbsp;% sans les tons)</td><td>Moyen</td></tr>
+      <tr><td>Igbo</td><td>16,0&nbsp;%</td><td>Moyen</td></tr>
+      <tr><td>Peul</td><td>16,6&nbsp;%</td><td>Moyen</td></tr>
+      <tr><td>Twi</td><td>23,3&nbsp;%</td><td>Faible (parole spontanée)</td></tr>
+      <tr><td>Dioula, bambara</td><td>28,8&nbsp;%</td><td>Faible (extraits très courts)</td></tr>
+      <tr><td>Dagbani</td><td>32,3&nbsp;%</td><td>Faible</td></tr>
+    </tbody>
+  </table>
+  <p>Chaîne entièrement privée, de la voix au français (transcription puis traduction locale NLLB-200), comparée à des traductions professionnelles sur 8 enregistrements par langue. Note chrF++ sur 100&nbsp;: vers 65 la traduction est bonne, vers 40 le sens général passe avec des erreurs, sous 30 elle n’est pas fiable.</p>
+  <table class="measure">
+    <thead><tr><th>Langue</th><th>Langue reconnue</th><th>Voix → français</th></tr></thead>
+    <tbody>
+      <tr><td>Anglais</td><td>8 sur 8</td><td>68</td></tr>
+      <tr><td>Swahili</td><td>8 sur 8</td><td>43</td></tr>
+      <tr><td>Haoussa</td><td>8 sur 8</td><td>34</td></tr>
+      <tr><td>Yoruba</td><td>8 sur 8</td><td>31</td></tr>
+      <tr><td>Wolof</td><td>8 sur 8</td><td>29</td></tr>
+      <tr><td>Igbo</td><td>7 sur 8</td><td>24</td></tr>
+      <tr><td>Peul</td><td>7 sur 8</td><td>18</td></tr>
+      <tr><td>Dioula</td><td>4 sur 8</td><td>14</td></tr>
+    </tbody>
+  </table>
+  <p>Lecture&nbsp;: le serveur transcrit bien, mais sa traduction locale reste faible pour les langues ouest-africaines. Pour traduire, reliez Claude ou Gemini, puis contrôlez le résultat dans l’onglet Essais.</p>
+
+  <p>Ces mesures portent sur peu d’extraits. L’onglet Essais refait la vérification avec votre propre chaîne.</p>
+</section>
+<section>
+  <h2>Ce que Sauti ne fait pas</h2>
+  <ul>
+    <li>Écouter un appel sur le téléphone même qui le passe.</li>
+    <li>Traduire mot à mot pendant que la personne parle&nbsp;: la traduction arrive phrase par phrase, après la pause.</li>
+    <li>Valoir engagement&nbsp;: pour un prix, une date ou une quantité, faites répéter et confirmer.</li>
+    <li>Parler mooré ou dioula à voix haute&nbsp;: les téléphones n’ont pas de voix pour ces langues. Utilisez «&nbsp;Montrer&nbsp;».</li>
+  </ul>
+</section>
+<section>
+  <h2>Confidentialité</h2>
+  <p>Sauti n’a pas de serveur à elle&nbsp;: l’application tourne dans votre navigateur. Le son d’un passage part vers le moteur d’écoute choisi (votre serveur, ou Google pour Gemini)&nbsp;; le texte part vers le moteur de traduction choisi. Les clés et l’historique restent sur cet appareil et s’effacent depuis Réglages. Prévenez vos interlocuteurs que la conversation est transcrite.</p>
+</section>
+<section>
+  <h2>Installer</h2>
+  <ul>
+    <li><strong>Android (Chrome)</strong>&nbsp;: menu ⋮, puis «&nbsp;Installer l’application&nbsp;».</li>
+    <li><strong>iPhone (Safari)</strong>&nbsp;: bouton Partager, puis «&nbsp;Sur l’écran d’accueil&nbsp;».</li>
+    <li><strong>Ordinateur (Chrome, Edge)</strong>&nbsp;: icône d’installation dans la barre d’adresse.</li>
+  </ul>
+</section>
+
+  </section>
+
+  <section id="v-reglages" class="view set" hidden aria-label="Réglages">
+    <h1 class="view-title">Réglages</h1>
+    <p class="lede">Sauti n’a aucun serveur à elle&nbsp;: elle relie cet appareil aux moteurs que vous choisissez. Un seul suffit pour commencer.</p>
+
+    <h2>Moteurs</h2>
+    <div class="field">
+      <label for="gKey">Gemini (Google)</label>
+      <span class="hint">Écoute et traduit en un seul appel. Clé à créer sur Google AI Studio, service ouvert au Burkina Faso. Le plus simple pour démarrer.</span>
+      <div class="field-row"><input id="gKey" type="password" autocomplete="off" spellcheck="false" placeholder="Clé Gemini" aria-describedby="gStatus"><button class="secondary" id="gTest" type="button">Tester</button></div>
+      <span class="status" id="gStatus" role="status"></span>
+    </div>
+    <div class="field">
+      <label for="sUrl">Serveur Sauti (privé)</label>
+      <span class="hint">Votre propre moteur vocal&nbsp;: transcrit le mooré, le dioula, le haoussa et plus de 1&nbsp;600 langues, sans abonnement. À installer sur une machine de l’entreprise (dossier «&nbsp;serveur&nbsp;» du paquet).</span>
+      <input id="sUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://adresse-du-serveur">
+      <div class="field-row"><input id="sTok" type="password" autocomplete="off" spellcheck="false" placeholder="Jeton d’accès" aria-describedby="sStatus"><button class="secondary" id="sTest" type="button">Tester</button></div>
+      <span class="status" id="sStatus" role="status"></span>
+    </div>
+    <div class="field">
+      <label for="cKey">Claude (Anthropic)</label>
+      <span class="hint">Traduit le texte transcrit ou saisi. Clé à créer sur la console Anthropic (distincte de votre abonnement Claude).</span>
+      <div class="field-row"><input id="cKey" type="password" autocomplete="off" spellcheck="false" placeholder="Clé Claude" aria-describedby="cStatus"><button class="secondary" id="cTest" type="button">Tester</button></div>
+      <span class="status" id="cStatus" role="status"></span>
+    </div>
+    <div class="field">
+      <label for="opt-engine">Chaîne utilisée</label>
+      <div class="field-row">
+        <select id="opt-engine" aria-label="Moteur d’écoute"><option value="auto">Écoute&nbsp;: automatique</option><option value="server">Écoute&nbsp;: serveur privé</option><option value="gemini">Écoute&nbsp;: Gemini</option></select>
+        <select id="opt-translator" aria-label="Moteur de traduction"><option value="auto">Traduction&nbsp;: automatique</option><option value="claude">Traduction&nbsp;: Claude</option><option value="gemini">Traduction&nbsp;: Gemini</option><option value="server">Traduction&nbsp;: serveur privé</option></select>
+      </div>
+      <span class="status" id="chain2"></span>
+      <span class="hint">En automatique&nbsp;: le serveur privé écoute s’il est relié, sinon Gemini&nbsp;; Claude traduit s’il est relié, sinon Gemini, sinon le serveur.</span>
+    </div>
+
+    <h2>Écoute</h2>
+    <label class="check-row"><input type="checkbox" id="opt-noise"><span>Réduction du bruit<small>Filtre le bruit de fond du micro. À décocher si les voix lointaines disparaissent.</small></span></label>
+    <label class="check-row"><input type="checkbox" id="opt-autoSpeak"><span>Lire la traduction à voix haute<small>Seulement pour les langues dont cet appareil possède une voix. L’écoute se suspend pendant la lecture.</small></span></label>
+    <label class="check-row"><input type="checkbox" id="opt-headphones"><span>J’utilise des écouteurs<small>L’écoute continue pendant la lecture à voix haute.</small></span></label>
+    <label class="check-row"><input type="checkbox" id="opt-precise"><span>Traduction soignée (Claude)<small>Modèle plus fort, réponse plus lente et plus coûteuse.</small></span></label>
+    <label class="check-row"><input type="checkbox" id="opt-sounds"><span>Signaler les bruits ambiants<small>Sirène, klaxon, sonnerie, pleurs… reconnus sur l’appareil, sans rien envoyer. Premier usage&nbsp;: téléchargement de 26&nbsp;Mo, à faire en Wi-Fi.</small><small class="status" id="soundStatus" role="status"></small></span></label>
+
+    <h2>Données</h2>
+    <div class="field">
+      <span class="hint">Les clés, l’adresse du serveur et l’historique restent sur cet appareil. Le son part uniquement vers le moteur d’écoute choisi&nbsp;; le texte, vers le moteur de traduction choisi.</span>
+      <div class="field-row"><button class="secondary" id="btnForgetKeys" type="button">Effacer les clés de cet appareil</button></div>
+    </div>
+
+    <h2>Application</h2>
+    <div class="field">
+      <div class="field-row"><button class="primary" id="btnInstall" type="button" hidden>Installer Sauti</button></div>
+      <span class="hint" id="installState"></span>
+      <span class="status" id="version"></span>
+    </div>
+  </section>
+</main>
+
+<footer id="composer" class="composer">
+  <div class="composer-in">
+    <div id="listenBar" class="listen" hidden><span class="pulse" aria-hidden="true"></span><span id="listenState" role="status"></span><span id="ambient" class="partial"></span></div>
+    <div class="meter" aria-hidden="true"><i id="meterFill"></i></div>
+    <div class="listen-row">
+      <button class="primary listen-btn" id="btnListen" type="button" aria-pressed="false">Écouter</button>
+      <select class="source" id="optSource" aria-label="Source du son"><option value="mic">Micro</option><option value="tab">Onglet du navigateur</option></select>
+      <button class="icon-btn" id="btnKeyboard" type="button" aria-label="Écrire une phrase à traduire" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></svg></button>
+    </div>
+    <div class="composer-row" id="textRow" hidden>
+      <textarea id="input" rows="1" maxlength="3000" placeholder="Écrire une phrase à traduire" aria-label="Phrase à traduire"></textarea>
+      <button class="primary" id="btnSend" type="button">Traduire</button>
+    </div>
+    <div class="composer-foot"><span id="chain"></span></div>
+  </div>
+</footer>
+
+<dialog id="picker" aria-labelledby="pickerTitle">
+  <div class="picker-head"><h2 id="pickerTitle">Langue</h2><button class="x" id="pickerClose" type="button" aria-label="Fermer">×</button></div>
+  <input class="picker-search" id="pickerSearch" type="search" placeholder="Chercher une langue" aria-label="Chercher une langue">
+  <div class="picker-list" id="pickerList"></div>
+</dialog>
+<dialog id="show" aria-labelledby="showLang">
+  <div class="picker-head"><h2 id="showLang"></h2><button class="x" id="showClose" type="button" aria-label="Fermer">×</button></div>
+  <div class="show-body"><p class="show-text" id="showText"></p></div>
+</dialog>
+<div id="toast" role="status"></div>
+<div id="live" class="sr" aria-live="polite"></div>
+<script src="app.js?h=4b69dab665"></script>
+</body>
+</html>
