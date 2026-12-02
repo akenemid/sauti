@@ -3,7 +3,7 @@ name: Image du serveur Sauti
 on:
   push:
     branches: [main]
-    paths: ['serveur/**', '.github/workflows/serveur.yml']
+    paths: ['serveur/**', '!serveur/nas/**', '!serveur/compose.yaml', '.github/workflows/serveur.yml']
   workflow_dispatch:
 permissions:
   contents: read
