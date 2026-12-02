@@ -1,0 +1,27 @@
+# Sauti — moteur vocal privé sur un NAS, publié en https par un tunnel Cloudflare.
+# Deux valeurs à remplacer avant de lancer : SAUTI_TOKEN et TUNNEL_TOKEN.
+services:
+  sauti:
+    image: ghcr.io/akenemid/sauti-serveur:1.0.0
+    container_name: sauti-serveur
+    restart: unless-stopped
+    environment:
+      SAUTI_TOKEN: "REMPLACEZ-PAR-UNE-LONGUE-PHRASE-SECRETE"
+      SAUTI_ASR: "1b"            # 1b : le plus précis (1,6 Go de mémoire) ; 300m : plus léger (0,8 Go)
+      SAUTI_MT: "none"           # traduction locale désactivée (licence non commerciale) : Claude ou Gemini traduit
+      SAUTI_ORIGINS: "https://akenemid.github.io"
+    volumes:
+      - sauti-modeles:/models
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: sauti-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "COLLEZ-ICI-LE-JETON-DU-TUNNEL-CLOUDFLARE"
+    depends_on:
+      - sauti
+
+volumes:
+  sauti-modeles:
