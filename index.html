@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gentium+Plus:ital,wght@0,400;0,700;1,400&amp;family=Noto+Sans:wght@400;500;600&amp;display=swap">
-<link rel="stylesheet" href="sauti.css?h=d9caebdbee">
+<link rel="stylesheet" href="sauti.css?h=11ff2fa96b">
 </head>
 <body>
 <header class="top">
@@ -148,7 +148,20 @@
     <h1 class="view-title">Réglages</h1>
     <p class="lede">Sauti n’a aucun serveur à elle&nbsp;: elle relie cet appareil aux moteurs que vous choisissez. Un seul suffit pour commencer.</p>
 
-    <h2>Moteurs</h2>
+    <h2>Qui écoute, qui traduit</h2>
+    <div class="field">
+      <label for="opt-engine">Écoute</label>
+      <select id="opt-engine"><option value="auto">Automatique</option><option value="gemini">Gemini</option><option value="server">Serveur privé</option></select>
+      <span class="hint">Claude ne figure pas dans cette liste&nbsp;: son interface accepte le texte et l’image, pas le son. Il traduit ce que Gemini ou le serveur a entendu.</span>
+    </div>
+    <div class="field">
+      <label for="opt-translator">Traduction</label>
+      <select id="opt-translator"><option value="auto">Automatique</option><option value="claude">Claude</option><option value="gemini">Gemini</option><option value="server">Serveur privé (traduction locale)</option></select>
+      <span class="status" id="chain2" role="status"></span>
+      <span class="hint">En automatique&nbsp;: le serveur privé écoute s’il est relié, sinon Gemini&nbsp;; Claude traduit s’il est relié, sinon Gemini, sinon le serveur.</span>
+    </div>
+
+    <h2>Clés et adresses</h2>
     <div class="field">
       <label for="gKey">Gemini (Google)</label>
       <span class="hint">Écoute et traduit en un seul appel. Clé à créer sur Google AI Studio, service ouvert au Burkina Faso. Le plus simple pour démarrer.</span>
@@ -168,16 +181,6 @@
       <div class="field-row"><input id="cKey" type="password" autocomplete="off" spellcheck="false" placeholder="Clé Claude" aria-describedby="cStatus"><button class="secondary" id="cTest" type="button">Tester</button></div>
       <span class="status" id="cStatus" role="status"></span>
     </div>
-    <div class="field">
-      <label for="opt-engine">Chaîne utilisée</label>
-      <div class="field-row">
-        <select id="opt-engine" aria-label="Moteur d’écoute"><option value="auto">Écoute&nbsp;: automatique</option><option value="server">Écoute&nbsp;: serveur privé</option><option value="gemini">Écoute&nbsp;: Gemini</option></select>
-        <select id="opt-translator" aria-label="Moteur de traduction"><option value="auto">Traduction&nbsp;: automatique</option><option value="claude">Traduction&nbsp;: Claude</option><option value="gemini">Traduction&nbsp;: Gemini</option><option value="server">Traduction&nbsp;: serveur privé</option></select>
-      </div>
-      <span class="status" id="chain2"></span>
-      <span class="hint">En automatique&nbsp;: le serveur privé écoute s’il est relié, sinon Gemini&nbsp;; Claude traduit s’il est relié, sinon Gemini, sinon le serveur.</span>
-    </div>
-
     <h2>Écoute</h2>
     <label class="check-row"><input type="checkbox" id="opt-noise"><span>Réduction du bruit<small>Filtre le bruit de fond du micro. À décocher si les voix lointaines disparaissent.</small></span></label>
     <label class="check-row"><input type="checkbox" id="opt-autoSpeak"><span>Lire la traduction à voix haute<small>Seulement pour les langues dont cet appareil possède une voix. L’écoute se suspend pendant la lecture.</small></span></label>
@@ -213,7 +216,7 @@
       <textarea id="input" rows="1" maxlength="3000" placeholder="Écrire une phrase à traduire" aria-label="Phrase à traduire"></textarea>
       <button class="primary" id="btnSend" type="button">Traduire</button>
     </div>
-    <div class="composer-foot"><span id="chain"></span></div>
+    <div class="composer-foot"><button class="link quiet" id="chain" type="button" title="Choisir qui écoute et qui traduit"></button></div>
   </div>
 </footer>
 
@@ -228,6 +231,6 @@
 </dialog>
 <div id="toast" role="status"></div>
 <div id="live" class="sr" aria-live="polite"></div>
-<script src="app.js?h=4b69dab665"></script>
+<script src="app.js?h=62afe606eb"></script>
 </body>
 </html>

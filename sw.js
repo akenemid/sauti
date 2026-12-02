@@ -2,9 +2,9 @@
    Coquille de l'application : réseau d'abord, copie locale en secours (elle s'ouvre hors connexion).
    Modules lourds (détection de la parole, bruits ambiants, extraits d'essai) : copie locale d'abord.
    Les appels aux moteurs (son, texte, clés) ne sont jamais mis en cache. */
-const BUILD = '1.0.0-81007317aa';
+const BUILD = '1.0.0-9153de6ea0';
 const SHELL_CACHE = 'sauti-shell-' + BUILD, ASSET_CACHE = 'sauti-assets-v1', FONT_CACHE = 'sauti-fonts-v1';
-const SHELL = ["./","sauti.css?h=d9caebdbee","app.js?h=4b69dab665","manifest.webmanifest","capture-worklet.js?h=1740e0ad53","icons/icon-192.png"];
+const SHELL = ["./","sauti.css?h=11ff2fa96b","app.js?h=62afe606eb","manifest.webmanifest","capture-worklet.js?h=1740e0ad53","icons/icon-192.png"];
 const ASSETS = ["vendor/ort/ort.wasm.min.js?h=b8a78c408c","vendor/ort/ort-wasm-simd-threaded.mjs?h=30ed0b5cd1","vendor/ort/ort-wasm-simd-threaded.wasm?h=4b884c203b","vendor/mediapipe/audio_bundle.mjs?h=9e3f838a47","vendor/mediapipe/wasm/audio_wasm_internal.js?h=83e4a02371","vendor/mediapipe/wasm/audio_wasm_internal.wasm?h=3194915521","vendor/silero_vad_16k_op15.onnx?h=59892301a4","vendor/yamnet.tflite?h=4d8b4a5328","samples/ha.wav?h=6cd961175f","samples/sw.wav?h=32d44b3f46","samples/yo.wav?h=f22f1d4b8c","samples/en.wav?h=75a6e81b76","icons/apple-touch-icon.png?h=47115807c6","icons/icon-192.png?h=a37f0cda04","icons/icon-512.png?h=374f87eb6d","icons/maskable-512.png?h=d54f056a40","vendor/mediapipe/wasm/audio_wasm_internal.js","vendor/mediapipe/wasm/audio_wasm_internal.wasm","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","icons/apple-touch-icon.png"];
 
 self.addEventListener('install', (event) => {

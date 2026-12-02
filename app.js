@@ -540,7 +540,8 @@ var Gemini = {
 
 var ANTHROPIC = 'https://api.anthropic.com/v1';
 var Claude = {
-  flags:{temperature:true},
+  // Les modèles Claude récents refusent toute température inférieure à 1 : on ne l'envoie pas.
+  flags:{temperature:false},
   ready: function(){ return !!C.claudeKey; },
   model: function(precise){ return precise ? (C.claudeModelPrecise || 'claude-sonnet-5-5') : (C.claudeModel || 'claude-haiku-5-5'); },
   head: function(){ return {'x-api-key':C.claudeKey.trim(), 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true', 'content-type':'application/json'}; },
@@ -1155,8 +1156,19 @@ function bindSettings(){
     if(R.installEvt){ R.installEvt.prompt(); R.installEvt = null; paintSettings(); }
   });
 }
+var ENGINE_FR = {auto:'Automatique', gemini:'Gemini', claude:'Claude', server:'Serveur privé'};
 function paintSettings(){
-  $('#chain2').textContent = planText();
+  // Chaque liste dit quels moteurs sont déjà reliés ; un choix impossible est signalé, pas masqué.
+  var ready = {auto:true, gemini:Gemini.ready(), claude:Claude.ready()};
+  [['engine', Server.ready()], ['translator', Server.hasMt()]].forEach(function(pair){
+    Array.prototype.forEach.call($('#opt-'+pair[0]).options, function(o){
+      var ok = o.value==='server' ? pair[1] : ready[o.value];
+      var base = o.value==='server' && pair[0]==='translator' ? 'Serveur privé (traduction locale)' : ENGINE_FR[o.value];
+      o.textContent = base + (ok ? '' : o.value==='server' && pair[0]==='translator' && Server.ready() ? ' — non installée' : ' — à relier');
+    });
+  });
+  var p = plan(), c2 = $('#chain2');
+  c2.textContent = planText(); c2.className = 'status' + ((!p.asr || !(p.mt || p.asr==='gemini')) ? ' bad' : ' ok');
   var standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   $('#btnInstall').hidden = !R.installEvt;
   $('#installState').textContent = standalone ? 'Sauti est installée sur cet appareil.' : R.installEvt ? '' : 'Sur Android (Chrome) : menu ⋮ puis « Installer l’application ». Sur iPhone (Safari) : bouton Partager puis « Sur l’écran d’accueil ».';
@@ -1244,6 +1256,7 @@ function init(){
   $('#btnClear').addEventListener('click', function(){ S.entries = []; R.audio.clear(); save(); paintTimeline(); $('#main').scrollTop = 0; });
   var src = $('#optSource'), canTab = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   if(!canTab){ S.source = 'mic'; src.hidden = true; } else { src.value = S.source; src.addEventListener('change', function(){ S.source = src.value; save(); if(R.listening){ stopListening(); startListening(); } }); }
+  $('#chain').addEventListener('click', function(){ location.hash = '#reglages'; });
   $('#btnBench').addEventListener('click', runBench);
   $('#btnBenchCopy').addEventListener('click', function(){ copyText(benchReport(), 'Rapport copié.'); });
   bindSettings(); paintPair(); paintTimeline(); paintListen(); paintBench(); showView();
