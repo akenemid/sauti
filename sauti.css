@@ -224,3 +224,4 @@ table.measure th{font-weight:600;font-size:12px;letter-spacing:.04em;color:var(-
 @supports (padding:max(0px)){ .composer-in{padding-bottom:max(12px, env(safe-area-inset-bottom))} }
 .field select{align-self:flex-start;min-height:44px}
 #chain{text-align:left;text-decoration-style:dotted}
+.field label.sub{font-weight:500;font-size:14px;margin-top:8px}

@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gentium+Plus:ital,wght@0,400;0,700;1,400&amp;family=Noto+Sans:wght@400;500;600&amp;display=swap">
-<link rel="stylesheet" href="sauti.css?h=11ff2fa96b">
+<link rel="stylesheet" href="sauti.css?h=6a31c28d32">
 </head>
 <body>
 <header class="top">
@@ -51,7 +51,7 @@
 
   <section id="v-essais" class="view" hidden aria-label="Essais">
     <h1 class="view-title">Essais</h1>
-    <p class="lede">Quatre voix réelles (haoussa, swahili, yoruba, anglais) passent par la chaîne que vous avez réglée. Chaque résultat est comparé à une traduction de référence faite par des traducteurs professionnels.</p>
+    <p class="lede">Quatre voix réelles (haoussa, swahili, yoruba, anglais) passent par la chaîne que vous avez réglée. Chaque résultat est comparé à une traduction de référence faite par des traducteurs professionnels. Chaque extrait compte pour une demande auprès du moteur d’écoute.</p>
     <div class="bench-bar">
       <button class="primary" id="btnBench" type="button">Lancer l’essai</button>
       <button class="secondary" id="btnBenchCopy" type="button" hidden>Copier le rapport</button>
@@ -80,6 +80,16 @@
     <li><strong>Gemini</strong> écoute le son et rend la langue, la transcription et la traduction en un seul appel. Rien à installer. Le mooré, le dioula et le twi ne figurent pas dans la liste des langues vocales que Google garantit.</li>
     <li><strong>Serveur Sauti</strong> transcrit sur votre propre machine avec Omnilingual ASR (Meta, licence Apache&nbsp;2.0), l’un des rares moteurs ouverts qui écrivent le mooré, puis reconnaît la langue parmi 77.</li>
     <li><strong>Claude</strong> traduit le texte transcrit ou saisi et signale ses doutes.</li>
+  </ul>
+</section>
+<section>
+  <h2>Quotas de Gemini</h2>
+  <p>Une clé Gemini gratuite est limitée par Google, modèle par modèle&nbsp;: un petit nombre de demandes par minute et par jour, remis à zéro chaque jour à minuit, heure de Californie. Chaque passage écouté compte pour une demande.</p>
+  <ul>
+    <li>Sauti commence par le modèle au quota gratuit le plus large (Flash-Lite), passe seule au suivant quand l’un est épuisé, et attend d’elle-même quand Google impose une pause. Aucun passage n’est perdu.</li>
+    <li>Réglages affiche les demandes du jour et les limites que Google a annoncées.</li>
+    <li>Quand tous les modèles sont épuisés, l’écoute s’arrête et un bandeau donne l’heure de reprise. Si un serveur Sauti est relié, il prend le relais sans interruption.</li>
+    <li>Pour écouter sans limite journalière&nbsp;: activer la facturation du projet de la clé dans Google AI Studio (crédit prépayé), ou relier un serveur Sauti, qui n’a aucun quota.</li>
   </ul>
 </section>
 <section>
@@ -158,7 +168,7 @@
       <label for="opt-translator">Traduction</label>
       <select id="opt-translator"><option value="auto">Automatique</option><option value="claude">Claude</option><option value="gemini">Gemini</option><option value="server">Serveur privé (traduction locale)</option></select>
       <span class="status" id="chain2" role="status"></span>
-      <span class="hint">En automatique&nbsp;: le serveur privé écoute s’il est relié, sinon Gemini&nbsp;; Claude traduit s’il est relié, sinon Gemini, sinon le serveur.</span>
+      <span class="hint">En automatique&nbsp;: le serveur privé écoute s’il est relié, sinon Gemini&nbsp;; Claude traduit s’il est relié, sinon Gemini, sinon le serveur. Si le quota Gemini du jour est épuisé, un autre moteur relié prend le relais.</span>
     </div>
 
     <h2>Clés et adresses</h2>
@@ -167,6 +177,10 @@
       <span class="hint">Écoute et traduit en un seul appel. Clé à créer sur Google AI Studio, service ouvert au Burkina Faso. Le plus simple pour démarrer.</span>
       <div class="field-row"><input id="gKey" type="password" autocomplete="off" spellcheck="false" placeholder="Clé Gemini" aria-describedby="gStatus"><button class="secondary" id="gTest" type="button">Tester</button></div>
       <span class="status" id="gStatus" role="status"></span>
+      <label for="opt-geminiMode" class="sub">Modèle Gemini</label>
+      <select id="opt-geminiMode"><option value="lite">Économe — Flash-Lite d’abord</option><option value="flash">Précis — Flash d’abord</option></select>
+      <span class="hint">Google limite chaque clé gratuite, modèle par modèle&nbsp;: très peu de demandes par jour pour Flash, bien plus pour Flash-Lite. Quand un modèle atteint sa limite, Sauti passe seule au suivant. Flash est plus fin sur les langues peu dotées&nbsp;; il convient surtout à une clé dont la facturation est activée.</span>
+      <span class="status" id="gUsage" role="status"></span>
     </div>
     <div class="field">
       <label for="sUrl">Serveur Sauti (privé)</label>
@@ -183,6 +197,7 @@
     </div>
     <h2>Écoute</h2>
     <label class="check-row"><input type="checkbox" id="opt-noise"><span>Réduction du bruit<small>Filtre le bruit de fond du micro. À décocher si les voix lointaines disparaissent.</small></span></label>
+    <label class="check-row"><input type="checkbox" id="opt-group"><span>Regrouper les phrases (écoute par Gemini)<small>Passages plus longs, donc moins de demandes&nbsp;: le quota de la clé dure plus longtemps. La traduction arrive un peu plus tard. Sans effet quand le serveur privé écoute.</small></span></label>
     <label class="check-row"><input type="checkbox" id="opt-autoSpeak"><span>Lire la traduction à voix haute<small>Seulement pour les langues dont cet appareil possède une voix. L’écoute se suspend pendant la lecture.</small></span></label>
     <label class="check-row"><input type="checkbox" id="opt-headphones"><span>J’utilise des écouteurs<small>L’écoute continue pendant la lecture à voix haute.</small></span></label>
     <label class="check-row"><input type="checkbox" id="opt-precise"><span>Traduction soignée (Claude)<small>Modèle plus fort, réponse plus lente et plus coûteuse.</small></span></label>
@@ -231,6 +246,6 @@
 </dialog>
 <div id="toast" role="status"></div>
 <div id="live" class="sr" aria-live="polite"></div>
-<script src="app.js?h=62afe606eb"></script>
+<script src="app.js?h=56f0b4eb49"></script>
 </body>
 </html>

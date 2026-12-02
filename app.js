@@ -1,7 +1,7 @@
-/* Sauti Écoute 1.0.0 — écoute en direct et traduction. Fichier assemblé par build.mjs : modifier src/. */
+/* Sauti Écoute 1.1.0 — écoute en direct et traduction. Fichier assemblé par build.mjs : modifier src/. */
 (function(){
 'use strict';
-var BUILD = {"version":"1.0.0","date":"1er décembre 2026"};
+var BUILD = {"version":"1.1.0","date":"2 décembre 2026"};
 var ASSETS = {"vendor/ort/ort.wasm.min.js":"b8a78c408c","vendor/ort/ort-wasm-simd-threaded.mjs":"30ed0b5cd1","vendor/ort/ort-wasm-simd-threaded.wasm":"4b884c203b","vendor/mediapipe/audio_bundle.mjs":"9e3f838a47","vendor/mediapipe/wasm/audio_wasm_internal.js":"83e4a02371","vendor/mediapipe/wasm/audio_wasm_internal.wasm":"3194915521","vendor/silero_vad_16k_op15.onnx":"59892301a4","vendor/yamnet.tflite":"4d8b4a5328","samples/ha.wav":"6cd961175f","samples/sw.wav":"32d44b3f46","samples/yo.wav":"f22f1d4b8c","samples/en.wav":"75a6e81b76","icons/apple-touch-icon.png":"47115807c6","icons/icon-192.png":"a37f0cda04","icons/icon-512.png":"374f87eb6d","icons/maskable-512.png":"d54f056a40","capture-worklet.js":"1740e0ad53"};
 function ASSET(p){ return new URL(p + (ASSETS[p] ? '?h=' + ASSETS[p] : ''), document.baseURI).href; }
 function ASSET_DIR(p){ return new URL(p, document.baseURI).href; }
@@ -192,18 +192,18 @@ function diffNums(a, b){ // éléments de a absents de b (multiensemble), hors �
 /* ================= État, réglages, stockage local ================= */
 var $ = function(sel){ return document.querySelector(sel); };
 var KEY = 'sauti-ecoute:v1', KEYS = 'sauti-ecoute:cles:v1';
-var S = {mine:'fr', other:'auto', lastForeign:null, source:'mic', engine:'auto', translator:'auto',
-         opts:{noise:true, sounds:false, autoSpeak:false, headphones:false, precise:false}, entries:[], seq:1};
+var S = {mine:'fr', other:'auto', lastForeign:null, source:'mic', engine:'auto', translator:'auto', geminiMode:'lite',
+         opts:{noise:true, sounds:false, autoSpeak:false, headphones:false, precise:false, group:true}, entries:[], seq:1};
 // Les clés d'accès restent sur cet appareil ; elles ne partent que vers le service auquel elles appartiennent.
-var C = {geminiKey:'', geminiModel:'', claudeKey:'', claudeModel:'', claudeModelPrecise:'', serverUrl:'', serverToken:'', serverInfo:null};
-var R = {listening:false, queue:[], running:0, audio:new Map(), plan:null, speechMs:0, lag:false, installEvt:null};
+var C = {geminiKey:'', geminiModels:null, claudeKey:'', claudeModel:'', claudeModelPrecise:'', serverUrl:'', serverToken:'', serverInfo:null};
+var R = {listening:false, queue:[], running:0, audio:new Map(), plan:null, speechMs:0, lag:false, installEvt:null, hold:null, holdTick:null};
 var MAX_KEEP = 120, MAX_AUDIO = 40;
 
 function load(){
   try{
     var d = JSON.parse(localStorage.getItem(KEY) || 'null');
     if(d && typeof d==='object'){
-      ['mine','other','lastForeign','source','engine','translator','seq'].forEach(function(k){ if(d[k]!==undefined) S[k] = d[k]; });
+      ['mine','other','lastForeign','source','engine','translator','geminiMode','seq'].forEach(function(k){ if(d[k]!==undefined) S[k] = d[k]; });
       if(d.opts) Object.keys(S.opts).forEach(function(k){ if(typeof d.opts[k]==='boolean') S.opts[k] = d.opts[k]; });
       if(Array.isArray(d.entries)) S.entries = d.entries.filter(function(e){ return e && e.id && e.status==='done' && typeof e.src==='string'; }).slice(0, MAX_KEEP)
         .map(function(e){ e.ctx = e.ctx || {mine:S.mine, other:'auto', lastForeign:null}; e.via = e.via||{}; e.ms = e.ms||{}; return e; });
@@ -214,11 +214,12 @@ function load(){
   if(!lang(S.mine)) S.mine = 'fr';
   if(S.other!=='auto' && !lang(S.other)) S.other = 'auto';
   if(S.source!=='tab') S.source = 'mic';
+  if(S.geminiMode!=='flash') S.geminiMode = 'lite';
 }
 function save(){
   try{
     localStorage.setItem(KEY, JSON.stringify({mine:S.mine, other:S.other, lastForeign:S.lastForeign, source:S.source, engine:S.engine,
-      translator:S.translator, opts:S.opts, seq:S.seq,
+      translator:S.translator, geminiMode:S.geminiMode, opts:S.opts, seq:S.seq,
       entries:S.entries.filter(function(e){ return e.status==='done' && e.kind!=='sound'; }).slice(0, MAX_KEEP).map(function(e){
         return {id:e.id, t:e.t, kind:e.kind, status:'done', src:e.src, srcLang:e.srcLang, srcName:e.srcName, conf:e.conf, to:e.to, text:e.text,
                 note:e.note, dur:e.dur, ms:e.ms, via:e.via, fixed:e.fixed, check:e.check, ctx:e.ctx, heard:e.heard, unheard:e.unheard};
@@ -444,6 +445,8 @@ var ERR = {
   timeout:'Le service n’a pas répondu à temps.',
   unauthorized:'Clé ou jeton refusé par le service.',
   quota:'Quota atteint ou trop de demandes. Réessayez dans un instant.',
+  quota_none:'Google n’accorde aucun quota gratuit à cette clé Gemini.',
+  no_model:'Aucun modèle Gemini n’est ouvert à cette clé.',
   busy:'Service occupé. Réessayez dans un instant.',
   bad_request:'Demande refusée par le service.',
   unavailable:'Service momentanément indisponible.',
@@ -452,7 +455,11 @@ var ERR = {
   empty:'Réponse vide du service.',
   parse:'Réponse illisible du service.'
 };
-function errMsg(err){ return (err && ERR[err.code]) || (err && err.message) || 'Erreur inconnue.'; }
+function isDayQuota(err){ return !!err && (err.code==='quota_day' || err.code==='quota_none'); }
+function errMsg(err){
+  if(err && err.code==='quota_day') return 'Quota Gemini du jour épuisé'+(err.until ? ' : Google le rétablit à '+fmtTime(err.until) : '')+'.';
+  return (err && ERR[err.code]) || (err && err.message) || 'Erreur inconnue.';
+}
 
 function request(url, opts, timeoutMs){
   var ctl = new AbortController(), timer = setTimeout(function(){ ctl.abort(); }, timeoutMs||30000);
@@ -463,7 +470,7 @@ function request(url, opts, timeoutMs){
       if(res.ok) return {status:res.status, json:json, text:body};
       var er = json && json.error, detail = er ? (er.message || er.code || '') : (json && json.message) || '';
       var code = (res.status===401||res.status===403||(res.status===400 && /api[ _-]?key/i.test(String(detail)))) ? 'unauthorized' : res.status===429 ? 'quota' : res.status===503 ? 'busy' : res.status>=500 ? 'unavailable' : 'bad_request';
-      throw SErr(code, {status:res.status, detail:String(detail).slice(0,300)});
+      throw SErr(code, {status:res.status, detail:String(detail).slice(0,300), body:json});
     });
   }, function(err){
     clearTimeout(timer);
@@ -497,44 +504,210 @@ var Server = {
   hasMt: function(){ return !!(Server.ready() && C.serverInfo && C.serverInfo.mt); }
 };
 
+/* ================= Gemini : modèles, quotas, relais ================= */
 var GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
+var QKEY = 'sauti-ecoute:quota:v1';
+// Journal des quotas Gemini, tenu sur cet appareil. Google compte par projet et par modèle.
+// used : demandes acceptées aujourd'hui ; spent : heure jusqu'à laquelle un modèle est épuisé ;
+// limits : limites lues dans les refus de Google (rpm par minute, rpd par jour) ; free : palier gratuit constaté.
+var Q = {key:'', day:'', used:{}, spent:{}, limits:{}, free:false};
+var PT_DAY = null;
+function pacificDay(t){
+  try{ PT_DAY = PT_DAY || new Intl.DateTimeFormat('en-CA', {timeZone:'America/Los_Angeles', year:'numeric', month:'2-digit', day:'2-digit'}); return PT_DAY.format(new Date(t)); }
+  catch(_){ return new Date(t-8*3600000).toISOString().slice(0,10); }
+}
+// Google remet le compteur du jour à zéro à minuit, heure de Californie : on cherche l'instant où la date y change.
+function nextReset(now){
+  var d0 = pacificDay(now), lo = now, hi = now+26*3600000;
+  while(hi-lo>1000){ var mid = Math.floor((lo+hi)/2); if(pacificDay(mid)===d0) lo = mid; else hi = mid; }
+  return Math.floor(hi/1000)*1000;
+}
+// Empreinte courte de la clé (pas la clé) : un changement de clé remet le journal à zéro.
+function keyPrint(k){ k = String(k||'').trim(); if(!k) return ''; var x = 5381; for(var i=0;i<k.length;i++) x = ((x<<5)+x+k.charCodeAt(i))|0; return (x>>>0).toString(36); }
+function loadQuota(){
+  try{ var d = JSON.parse(localStorage.getItem(QKEY) || 'null'); if(d && typeof d==='object') Object.keys(Q).forEach(function(k){ if(d[k]!==undefined) Q[k] = d[k]; }); }catch(_){}
+  ['used','spent','limits'].forEach(function(k){ if(!Q[k] || typeof Q[k]!=='object') Q[k] = {}; });
+}
+function saveQuota(){ try{ localStorage.setItem(QKEY, JSON.stringify(Q)); }catch(_){} }
+function quotaRoll(){
+  var fp = keyPrint(C.geminiKey), now = Date.now(), day = pacificDay(now), dirty = false;
+  if(Q.key!==fp){ Q.key = fp; Q.used = {}; Q.spent = {}; Q.limits = {}; Q.free = false; dirty = true; }
+  if(Q.day!==day){ Q.day = day; Q.used = {}; dirty = true; }
+  Object.keys(Q.spent).forEach(function(m){ if(!(Q.spent[m] > now)){ delete Q.spent[m]; dirty = true; } });
+  if(dirty) saveQuota();
+}
+// Lit un refus 429 de Google : quelle limite est atteinte (minute ou jour), sa valeur, le délai conseillé.
+// Le champ quotaId fait foi ; le délai « retry in » est donné même pour une limite journalière, où il ne sert à rien.
+function geminiQuota(err){
+  var b = (err.body && err.body.error) || {}, msg = String(b.message || err.detail || ''), out = {scope:'unknown', limit:null, retryMs:null, free:false, tokens:false}, rank = -1, m;
+  (Array.isArray(b.details) ? b.details : []).forEach(function(d){
+    var type = String((d && d['@type']) || '');
+    if(/QuotaFailure/.test(type)) (d.violations || []).forEach(function(v){
+      var id = String(v.quotaId||'')+' '+String(v.quotaMetric||''), scope = /PerDay/i.test(id) ? 'day' : /PerMinute/i.test(id) ? 'minute' : null;
+      if(/free.?tier/i.test(id)) out.free = true;
+      if(!scope) return;
+      var tokens = /token/i.test(id), r = (scope==='day' ? 2 : 0) + (tokens ? 0 : 1);   // le jour l'emporte sur la minute, les demandes sur les jetons
+      if(r<=rank) return;
+      var val = v.quotaValue!=null ? parseInt(v.quotaValue, 10) : NaN;
+      rank = r; out.scope = scope; out.tokens = tokens; out.limit = isNaN(val) ? null : val;
+    });
+    if(/RetryInfo/.test(type) && d.retryDelay){ var s = parseFloat(String(d.retryDelay)); if(!isNaN(s)) out.retryMs = Math.round(s*1000); }
+  });
+  if(/free.?tier/i.test(msg)) out.free = true;
+  if(out.limit==null && (m = /limit:\s*(\d+)/i.exec(msg))) out.limit = parseInt(m[1], 10);
+  if(out.retryMs==null && (m = /retry in\s*([\d.]+)\s*s/i.exec(msg))) out.retryMs = Math.round(parseFloat(m[1])*1000);
+  if(out.scope==='unknown') out.scope = /per\s?day|daily/i.test(msg) ? 'day' : /per\s?minute/i.test(msg) ? 'minute' : 'unknown';
+  if(out.limit===0) out.scope = 'day';                                // modèle sans quota pour cette clé : attendre ne sert à rien
+  return out;
+}
+
+// Deux familles : « lite » (Flash-Lite, quota gratuit le plus large) et « flash » (plus fin, quota gratuit très réduit).
+// Modèles par défaut, tant que la liste propre à la clé n'a pas pu être lue (un nom inconnu de Google est simplement écarté).
+var GEM_DEFAULT = {lite:['gemini-3.5-flash-lite','gemini-3.1-flash-lite'], flash:['gemini-3.8-flash','gemini-3.6-flash']};
 var Gemini = {
-  flags:{thinking:true, schema:true},
+  flags:{}, cool:{}, missing:{}, sent:{}, last:null, ensuring:null,
   ready: function(){ return !!C.geminiKey; },
-  model: function(){ return C.geminiModel || 'gemini-3.5-flash'; },
-  // Choisit, parmi les modèles ouverts à cette clé, le « Flash » stable le plus récent.
-  pickModel: function(){
-    return request(GEMINI+'/models?pageSize=200', {headers:{'x-goog-api-key':C.geminiKey.trim()}}, 15000).then(function(r){
-      var best = null, bestV = -1, list = (r.json && r.json.models) || [];
-      list.forEach(function(m){
-        var id = String(m.name||'').replace(/^models\//,''), k = /^gemini-(\d+(?:\.\d+)?)-flash$/.exec(id);
-        if(k && (m.supportedGenerationMethods||[]).indexOf('generateContent')>=0 && parseFloat(k[1])>bestV){ bestV = parseFloat(k[1]); best = id; }
+  head: function(extra){ return Object.assign({'x-goog-api-key':C.geminiKey.trim()}, extra||{}); },
+  flag: function(id){ return Gemini.flags[id] || (Gemini.flags[id] = {thinking:true, schema:true}); },
+  // Oublie les pauses et les épuisements notés : la prochaine demande revérifie tout auprès de Google.
+  reset: function(){ Gemini.flags = {}; Gemini.cool = {}; Gemini.missing = {}; Gemini.sent = {}; quotaRoll(); Q.spent = {}; saveQuota(); },
+  // Liste, parmi les modèles ouverts à cette clé, les deux Flash-Lite et les deux Flash stables les plus récents.
+  discover: function(){
+    var all = [];
+    function page(token, n){
+      return request(GEMINI+'/models?pageSize=200'+(token ? '&pageToken='+encodeURIComponent(token) : ''), {headers:Gemini.head()}, 15000).then(function(r){
+        all = all.concat((r.json && r.json.models) || []);
+        var next = r.json && r.json.nextPageToken;
+        return (next && n<4) ? page(next, n+1) : all;
       });
-      if(best) C.geminiModel = best;
-      saveKeys(); return {model:Gemini.model(), found:!!best};
+    }
+    return page('', 0).then(function(list){
+      var fam = {lite:[], flash:[]};
+      list.forEach(function(m){
+        var id = String(m.name||'').replace(/^models\//,''), k = /^gemini-(\d+)(?:\.(\d+))?-flash(-lite)?$/.exec(id);
+        if(k && (m.supportedGenerationMethods||[]).indexOf('generateContent')>=0) fam[k[3] ? 'lite' : 'flash'].push({id:id, a:parseInt(k[1],10), b:parseInt(k[2]||'0',10)});
+      });
+      ['lite','flash'].forEach(function(f){ fam[f] = fam[f].sort(function(x, y){ return (y.a-x.a) || (y.b-x.b); }).slice(0,2).map(function(x){ return x.id; }); });
+      C.geminiModels = {lite:fam.lite, flash:fam.flash, at:Date.now()};
+      saveKeys(); return C.geminiModels;
     });
   },
-  generate: function(parts, schema, timeoutMs){
+  // La liste est relue une fois par semaine. Si elle ne peut pas l'être, les modèles par défaut servent.
+  ensure: function(){
+    var m = C.geminiModels;
+    if(m && m.at && Date.now()-m.at < 7*86400000) return Promise.resolve(m);
+    if(!Gemini.ensuring) Gemini.ensuring = Gemini.discover().then(function(x){ Gemini.ensuring = null; return x; }, function(err){ Gemini.ensuring = null; if(err.code==='unauthorized') throw err; return null; });
+    return Gemini.ensuring;
+  },
+  // Ordre d'essai : la famille choisie dans Réglages d'abord, l'autre en relais.
+  candidates: function(){
+    var m = C.geminiModels || {}, out = [];
+    (S.geminiMode==='flash' ? ['flash','lite'] : ['lite','flash']).forEach(function(f){
+      ((m[f] && m[f].length) ? m[f] : GEM_DEFAULT[f]).forEach(function(id){ if(out.indexOf(id)<0) out.push(id); });
+    });
+    return out;
+  },
+  // Instant à partir duquel un modèle peut recevoir une demande : 0 = tout de suite, Infinity = plus aujourd'hui.
+  readyAt: function(id, now){
+    if(Gemini.missing[id] || Q.spent[id] > now) return Infinity;
+    var t = Gemini.cool[id] > now ? Gemini.cool[id] : 0, lim = Q.limits[id] && Q.limits[id].rpm;
+    var s = Gemini.sent[id] = (Gemini.sent[id] || []).filter(function(x){ return now-x < 61000; });
+    if(lim && s.length>=lim) t = Math.max(t, s[s.length-lim]+61000);   // limite par minute connue : on ne la dépasse pas
+    return t;
+  },
+  exhausted: function(){
+    if(!Gemini.ready()) return false;
+    quotaRoll();
+    var now = Date.now(), list = Gemini.candidates();
+    return list.length>0 && list.every(function(id){ return Gemini.readyAt(id, now)===Infinity; });
+  },
+  dayError: function(){
+    var now = Date.now(), until = 0, hi = null, lo = null, zero = true;
+    Gemini.candidates().forEach(function(id){
+      if(!(Q.spent[id] > now)) return;
+      until = until ? Math.min(until, Q.spent[id]) : Q.spent[id];
+      var l = Q.limits[id] ? Q.limits[id].rpd : null;
+      if(l!==0) zero = false;
+      if(l){ hi = hi==null ? l : Math.max(hi, l); lo = lo==null ? l : Math.min(lo, l); }
+    });
+    if(!until) return SErr('no_model');
+    return SErr(zero ? 'quota_none' : 'quota_day', {until:until, limit:hi, low:lo, free:!!Q.free, detail:''});
+  },
+  // hooks.onHold(heure) : appelé quand tous les modèles sont en pause pour la minute en cours, puis onHold(0) à la reprise.
+  generate: function(parts, schema, timeoutMs, hooks){
+    return Gemini.ensure().then(function(){ return Gemini.route(parts, schema, timeoutMs, hooks||{}, {waits:0, hops:0, cause:null}); });
+  },
+  route: function(parts, schema, timeoutMs, hooks, st){
+    quotaRoll();
+    var now = Date.now(), pick = null, at = Infinity;
+    Gemini.candidates().forEach(function(id){ var t = Gemini.readyAt(id, now); if(t<at){ at = t; pick = id; } });
+    function giveUp(){ return st.cause && st.cause.status>=500 ? SErr(st.cause.code, {detail:st.cause.detail}) : SErr('quota', {detail:st.cause && st.cause.vague ? st.cause.detail : ''}); }
+    if(at===Infinity) return Promise.reject(Gemini.dayError());
+    if(at>now){
+      // Tous les modèles disponibles sont en pause : on attend la fin de la plus courte, sans perdre le passage.
+      if(st.waits>=((st.cause && st.cause.vague) ? 1 : 3)) return Promise.reject(giveUp());
+      st.waits++;
+      var until = Math.min(at, now+65000);
+      if(hooks.onHold) hooks.onHold(until);
+      return new Promise(function(res){ setTimeout(res, until-now+200); }).then(function(){ if(hooks.onHold) hooks.onHold(0); return Gemini.route(parts, schema, timeoutMs, hooks, st); });
+    }
+    return Gemini.call(pick, parts, schema, timeoutMs).then(function(text){
+      var prev = Gemini.last; Gemini.last = pick;
+      if(prev && prev!==pick && Q.spent[prev] > Date.now()) toast('Quota du jour atteint sur '+prev+' : Sauti continue avec '+pick+'.');
+      return text;
+    }, function(err){
+      if(err.code!=='retry') throw err;
+      st.cause = err.cause || st.cause;
+      if(++st.hops>8) throw giveUp();
+      return Gemini.route(parts, schema, timeoutMs, hooks, st);      // l'état a changé : autre modèle, ou attente
+    });
+  },
+  call: function(id, parts, schema, timeoutMs){
+    var f = Gemini.flag(id);
     function attempt(){
       var g = {};
-      if(schema){ g.responseMimeType = 'application/json'; if(Gemini.flags.schema) g.responseSchema = schema; }
-      if(Gemini.flags.thinking) g.thinkingConfig = {thinkingLevel:'MINIMAL'};
-      return request(GEMINI+'/models/'+encodeURIComponent(Gemini.model())+':generateContent',
-        {method:'POST', headers:{'x-goog-api-key':C.geminiKey.trim(), 'Content-Type':'application/json'},
+      if(schema){ g.responseMimeType = 'application/json'; if(f.schema) g.responseSchema = schema; }
+      if(f.thinking) g.thinkingConfig = {thinkingLevel:'MINIMAL'};
+      (Gemini.sent[id] = Gemini.sent[id] || []).push(Date.now());
+      return request(GEMINI+'/models/'+encodeURIComponent(id)+':generateContent',
+        {method:'POST', headers:Gemini.head({'Content-Type':'application/json'}),
          body:JSON.stringify({contents:[{role:'user', parts:parts}], generationConfig:g})}, timeoutMs||45000);
     }
     return attempt().catch(function(err){
       // Selon sa génération, un modèle peut refuser un réglage facultatif : on réessaie une fois sans lui.
-      if(err.code==='bad_request' && Gemini.flags.thinking && /think/i.test(err.detail||'')){ Gemini.flags.thinking = false; return attempt(); }
-      if(err.code==='bad_request' && schema && Gemini.flags.schema && /schema/i.test(err.detail||'')){ Gemini.flags.schema = false; return attempt(); }
+      if(err.code==='bad_request' && f.thinking && /think/i.test(err.detail||'')){ f.thinking = false; return attempt(); }
+      if(err.code==='bad_request' && schema && f.schema && /schema/i.test(err.detail||'')){ f.schema = false; return attempt(); }
       throw err;
     }).then(function(r){
+      Gemini.accepted(id);
       var c = r.json && r.json.candidates && r.json.candidates[0];
       if(!c) throw SErr(r.json && r.json.promptFeedback && r.json.promptFeedback.blockReason ? 'blocked' : 'empty');
       var text = ((c.content && c.content.parts)||[]).filter(function(p){ return !p.thought; }).map(function(p){ return p.text||''; }).join('');
       if(!text.trim()) throw SErr(c.finishReason && c.finishReason!=='STOP' && c.finishReason!=='MAX_TOKENS' ? 'blocked' : 'empty');
       return text;
-    });
+    }, function(err){ throw Gemini.refused(id, err); });
+  },
+  accepted: function(id){
+    quotaRoll();
+    Q.used[id] = (Q.used[id]||0)+1; saveQuota();
+    var lim = Q.limits[id] && Q.limits[id].rpd;
+    if(lim>=20 && Q.used[id]===Math.floor(lim*0.9)) toast('Gemini : 90 % du quota du jour utilisés sur '+id+'.');
+  },
+  // Classe un refus. Renvoie « retry » quand un autre modèle, ou une courte attente, peut encore servir le passage.
+  refused: function(id, err){
+    var now = Date.now();
+    if(err.status===404){ Gemini.missing[id] = true; return SErr('retry', {cause:err}); }
+    if(err.status===429){
+      var q = geminiQuota(err), L = Q.limits[id] = Q.limits[id] || {};
+      if(q.free) Q.free = true;
+      if(q.scope==='day'){ Q.spent[id] = nextReset(now); if(q.limit!=null) L.rpd = q.limit; }
+      else if(q.scope==='minute'){ Gemini.cool[id] = now+Math.max(2000, Math.min(65000, q.retryMs || 20000)); if(q.limit && !q.tokens) L.rpm = q.limit; }
+      else { err.vague = true; Gemini.cool[id] = now+Math.max(2000, Math.min(30000, q.retryMs || 8000)); }   // refus sans précision : courte pause
+      saveQuota();
+      return SErr('retry', {cause:err});
+    }
+    if(err.status>=500){ Gemini.cool[id] = now+12000; return SErr('retry', {cause:err}); }   // modèle surchargé : un autre prend le passage
+    return err;
   }
 };
 
@@ -573,11 +746,22 @@ var Claude = {
 };
 
 /* ================= Chaîne utilisée ================= */
+// Quand le quota Gemini du jour est épuisé, un autre moteur relié prend le relais, même si Gemini avait été choisi à la main.
+function planWith(out){
+  var srv = Server.ready(), gem = Gemini.ready(), cla = Claude.ready(), p = {asr:null, mt:null, relay:false};
+  if(S.engine==='server') p.asr = srv ? 'server' : null;
+  else if(S.engine==='gemini') p.asr = !gem ? null : (out && srv) ? 'server' : 'gemini';
+  else p.asr = srv ? 'server' : gem ? 'gemini' : null;
+  var spare = cla ? 'claude' : Server.hasMt() ? 'server' : null;
+  if(S.translator==='claude') p.mt = cla ? 'claude' : null;
+  else if(S.translator==='gemini') p.mt = !gem ? null : (out && spare) ? spare : 'gemini';
+  else if(S.translator==='server') p.mt = Server.hasMt() ? 'server' : null;
+  else p.mt = cla ? 'claude' : (gem && !out) ? 'gemini' : Server.hasMt() ? 'server' : gem ? 'gemini' : null;
+  return p;
+}
 function plan(){
-  var srv = Server.ready(), gem = Gemini.ready(), cla = Claude.ready(), p = {asr:null, mt:null};
-  p.asr = S.engine==='server' ? (srv ? 'server' : null) : S.engine==='gemini' ? (gem ? 'gemini' : null) : (srv ? 'server' : gem ? 'gemini' : null);
-  p.mt = S.translator==='claude' ? (cla ? 'claude' : null) : S.translator==='gemini' ? (gem ? 'gemini' : null) : S.translator==='server' ? (Server.hasMt() ? 'server' : null)
-       : (cla ? 'claude' : gem ? 'gemini' : Server.hasMt() ? 'server' : null);
+  var out = Gemini.exhausted(), p = planWith(out);
+  if(out){ var usual = planWith(false); p.relay = usual.asr!==p.asr || usual.mt!==p.mt; }
   return p;
 }
 var PLAN_FR = {server:'serveur privé', gemini:'Gemini', claude:'Claude'};
@@ -586,7 +770,7 @@ function planText(){
   if(!p.asr && !p.mt) return 'Aucun moteur configuré';
   // Quand Gemini écoute, il traduit dans le même appel, sauf si un autre moteur de traduction est relié ou imposé.
   var mt = (p.asr==='gemini' && (!p.mt || p.mt==='gemini')) ? 'gemini' : p.mt;
-  return 'Écoute : '+(p.asr ? PLAN_FR[p.asr] : 'non configurée')+' · Traduction : '+(mt ? PLAN_FR[mt] : 'non configurée');
+  return 'Écoute : '+(p.asr ? PLAN_FR[p.asr] : 'non configurée')+' · Traduction : '+(mt ? PLAN_FR[mt] : 'non configurée')+(p.relay ? ' · relais, quota Gemini épuisé' : '');
 }
 
 /* ================= Consignes ================= */
@@ -704,7 +888,7 @@ function translateEntry(e){
     });
   }
   var prompt = buildTextPrompt(e);
-  return (p.mt==='claude' ? Claude.generate(prompt, S.opts.precise) : Gemini.generate([{text:prompt}], null)).then(function(out){
+  return (p.mt==='claude' ? Claude.generate(prompt, S.opts.precise) : Gemini.generate([{text:prompt}], null, null, holdHook(e))).then(function(out){
     var t = parseTagged(out), f = {};
     ['lang','name','conf','to','text','note'].forEach(function(k){ if(t[k]) f[k] = t[k].v; });
     if(!t.lang || !t.to) throw SErr('parse');
@@ -716,31 +900,40 @@ function translateEntry(e){
       e.rerouted = true; var keepFix = e.fixedLang, keepTo = e.forceTo; e.fixedLang = e.srcLang; e.forceTo = want;
       return translateEntry(e).then(function(){ e.fixedLang = keepFix; e.forceTo = keepTo; });
     }
+  }, function(err){
+    if(p.mt==='gemini' && isDayQuota(err)){
+      // Quota Gemini du jour épuisé : un autre moteur de traduction relié prend le relais.
+      var now = plan().mt;
+      if(now && now!=='gemini') return translateEntry(e);
+      // Sinon la transcription du serveur reste utile : on l'affiche seule, et on dit pourquoi.
+      if(e.kind==='voice' && e.src && e.via.asr==='serveur'){
+        applyFields(e, {lang:e.fixedLang || (e.cands && e.cands[0] && e.cands[0].code) || 'und', conf:'medium', to:'none'});
+        e.note = 'Transcription seule. '+errMsg(err); paintBanner(); return;
+      }
+    }
+    throw err;
   });
 }
 
-function runVoice(e){
-  var p = plan(), t0 = performance.now(), blob = R.audio.get(e.id);
-  e.via = {}; e.ms = {}; e.err = null; e.rerouted = false;
-  if(!p.asr) return Promise.reject(SErr('no_engine'));
-  if(!blob) return Promise.reject(SErr('empty'));
-  e.status = 'asr'; paintEntry(e);
-  if(p.asr==='server'){
-    return Server.transcribe(blob, hintsFor(e)).then(function(r){
-      e.ms.asr = Math.round(performance.now()-t0); e.via.asr = 'serveur';
-      e.src = (r.text||'').trim(); e.cands = r.candidates||[];
-      if(e.src.replace(/[^\p{L}]/gu, '').length<2){ e.status = 'void'; return; }   // bruit, souffle : rien d'intelligible
-      e.heard = (r.quality==='reject' || r.quality==='doubt') ? r.quality : 'ok';
-      // Le texte reconnu ne ressemble à aucune langue : mieux vaut faire répéter que traduire du bruit.
-      if(e.heard==='reject' && !e.fixedLang && !e.forceTo && !e.insist){
-        applyFields(e, {lang:'und', conf:'low', to:'none'}); e.unheard = true; return;
-      }
-      e.unheard = false;
-      return translateEntry(e);
-    });
-  }
+function voiceByServer(e, blob){
+  var t0 = performance.now();
+  return Server.transcribe(blob, hintsFor(e)).then(function(r){
+    e.ms.asr = Math.round(performance.now()-t0); e.via.asr = 'serveur';
+    e.src = (r.text||'').trim(); e.cands = r.candidates||[];
+    if(e.src.replace(/[^\p{L}]/gu, '').length<2){ e.status = 'void'; return; }   // bruit, souffle : rien d'intelligible
+    e.heard = (r.quality==='reject' || r.quality==='doubt') ? r.quality : 'ok';
+    // Le texte reconnu ne ressemble à aucune langue : mieux vaut faire répéter que traduire du bruit.
+    if(e.heard==='reject' && !e.fixedLang && !e.forceTo && !e.insist){
+      applyFields(e, {lang:'und', conf:'low', to:'none'}); e.unheard = true; return;
+    }
+    e.unheard = false;
+    return translateEntry(e);
+  });
+}
+function voiceByGemini(e, blob){
+  var t0 = performance.now();
   return blobToBase64(blob).then(function(b64){
-    return Gemini.generate([{inlineData:{mimeType:'audio/wav', data:b64}}, {text:buildAudioPrompt(e)}], AUDIO_SCHEMA, 60000);
+    return Gemini.generate([{inlineData:{mimeType:'audio/wav', data:b64}}, {text:buildAudioPrompt(e)}], AUDIO_SCHEMA, 60000, holdHook(e));
   }).then(function(out){
     var j = parseJsonLoose(out);
     if(!j) throw SErr('parse');
@@ -759,6 +952,19 @@ function runVoice(e){
       e.rerouted = true; var keepFix = e.fixedLang, keepTo = e.forceTo; e.fixedLang = e.srcLang; e.forceTo = want;
       return translateEntry(e).then(function(){ e.fixedLang = keepFix; e.forceTo = keepTo; });
     }
+  });
+}
+function runVoice(e){
+  var p = plan(), blob = R.audio.get(e.id);
+  e.via = {}; e.ms = {}; e.err = null; e.rerouted = false;
+  if(!p.asr) return Promise.reject(SErr('no_engine'));
+  if(!blob) return Promise.reject(SErr('empty'));
+  e.status = 'asr'; paintEntry(e);
+  if(p.asr==='server') return voiceByServer(e, blob);
+  return voiceByGemini(e, blob).catch(function(err){
+    // Quota Gemini du jour épuisé en cours de route : le serveur privé, s'il est relié, reprend ce passage.
+    if(isDayQuota(err) && plan().asr==='server'){ e.via = {}; e.ms = {}; e.status = 'asr'; paintEntry(e); return voiceByServer(e, blob); }
+    throw err;
   });
 }
 
@@ -812,7 +1018,7 @@ function entryNode(e){
     append(li, e.src ? h('p', {class:'src', text:e.src}) : null);
     append(li, h('p', {class:'err', text:errMsg(e.err)+(e.err && e.err.detail ? ' ('+e.err.detail+')' : '')}));
   }else if(e.status!=='done'){
-    append(li, h('p', {class:'out wait', text:e.status==='asr' ? 'Transcription…' : e.status==='mt' ? 'Traduction…' : 'En attente…'}));
+    append(li, h('p', {class:'out wait', text:holdText(e) || (e.status==='asr' ? 'Transcription…' : e.status==='mt' ? 'Traduction…' : 'En attente…')}));
     append(li, e.src ? h('p', {class:'src', text:e.src}) : null);
   }else{
     if(e.text) append(li, h('p', {class:'out', lang:e.to && e.to!=='none' ? e.to : null, text:e.text}));
@@ -839,7 +1045,7 @@ function entryNode(e){
     add(e.unheard ? 'Indiquer la langue' : 'Corriger la langue', function(){ openPicker('fix', e); }, true);
   }else if(e.status==='error'){
     add('Relancer', function(){ rerun(e); });
-    if(e.err && e.err.code==='no_engine') add('Ouvrir Réglages', function(){ location.hash = '#reglages'; });
+    if(e.err && (e.err.code==='no_engine' || isDayQuota(e.err))) add('Ouvrir Réglages', function(){ location.hash = '#reglages'; });
   }
   if(act.children.length) append(li, act);
   return li;
@@ -864,6 +1070,11 @@ function paintBanner(){
     append(b, h('strong', {text:'Aucun moteur n’est encore relié.'}), 'Sauti a besoin d’une clé Gemini ou de l’adresse de votre serveur Sauti pour écouter et traduire. ',
       h('button', {class:'link', type:'button', text:'Ouvrir Réglages', onclick:function(){ location.hash = '#reglages'; }}));
     b.hidden = false;
+  }else if((p.asr==='gemini' || p.mt==='gemini') && Gemini.exhausted()){
+    var qe = Gemini.dayError();
+    b.className = 'banner bad';
+    append(b, h('strong', {text:errMsg(qe)}), quotaAdvice(qe)+' ', h('button', {class:'link', type:'button', text:'Ouvrir Réglages', onclick:function(){ location.hash = '#reglages'; }}));
+    b.hidden = false;
   }else if(R.lag){
     append(b, h('strong', {text:'Le moteur répond moins vite que la parole.'}), 'Les passages restent en file et seront traités dans l’ordre.');
     b.hidden = false;
@@ -874,6 +1085,45 @@ function removeEntry(e){
   var i = S.entries.indexOf(e); if(i<0) return;
   S.entries.splice(i,1); R.audio.delete(e.id); save(); paintTimeline();
 }
+
+/* ================= Quotas de Gemini : pauses, conseils, compteur ================= */
+// Quand Gemini impose une pause (limite par minute), le passage attend son tour et l'écran affiche le décompte.
+function holdText(e){
+  if(!R.hold || R.hold.e!==e) return '';
+  var s = Math.ceil((R.hold.until-Date.now())/1000);
+  return s>0 ? 'Pause demandée par Gemini\u00a0: reprise dans '+s+' s' : '';
+}
+function setHold(e, until){
+  var prev = R.hold && R.hold.e;
+  clearInterval(R.holdTick); R.holdTick = null;
+  R.hold = until ? {e:e, until:until} : null;
+  if(R.hold) R.holdTick = setInterval(function(){ paintListen(); if(R.hold && R.hold.e) paintEntry(R.hold.e); }, 1000);
+  paintListen(); if(e) paintEntry(e); if(prev && prev!==e) paintEntry(prev);
+}
+function holdHook(e){ return {onHold:function(until){ setHold(e, until); }}; }
+function quotaAdvice(err){
+  if(err.code==='no_model') return 'Vérifiez la clé dans Réglages.';
+  var s = (err.code!=='quota_day' || !err.limit) ? '' : err.low<err.limit ? 'Limites annoncées par Google\u00a0: de '+err.low+' à '+err.limit+' demandes par jour selon le modèle. '
+        : 'Limite annoncée par Google\u00a0: '+err.limit+' demandes par jour et par modèle. ';
+  return s + ((err.free || err.code==='quota_none')
+    ? 'Pour écouter sans cette limite\u00a0: activez la facturation du projet de la clé dans Google AI Studio, ou reliez votre serveur privé.'
+    : 'C’est la limite journalière de votre palier chez Google\u00a0; le serveur privé, lui, n’en a pas.');
+}
+// Ce que cet appareil a demandé aujourd'hui à Gemini, et les limites que Google a annoncées dans ses refus.
+function quotaText(){
+  if(!Gemini.ready()) return '';
+  quotaRoll();
+  var now = Date.now(), total = 0, rows = [];
+  Gemini.candidates().forEach(function(id){
+    var n = Q.used[id]||0, lim = Q.limits[id]||{}, out = Q.spent[id] > now;
+    total += n;
+    if(!n && !out) return;
+    rows.push(id+'\u00a0: '+n+(lim.rpd ? ' sur '+lim.rpd+' par jour' : '')+(out ? (lim.rpd===0 ? ', fermé à cette clé gratuite' : ', épuisé jusqu’à '+fmtTime(Q.spent[id])) : ''));
+  });
+  return 'Aujourd’hui, depuis cet appareil\u00a0: '+total+(total>1 ? ' demandes' : ' demande')+' à Gemini'+(rows.length ? ' ('+rows.join('\u00a0; ')+')' : '')+'. Google remet le compteur à zéro à '+fmtTime(nextReset(now))+'.';
+}
+// Avec Gemini, chaque passage coûte une demande sur un quota compté : des passages plus longs le font durer.
+function segOptions(){ return (S.opts.group && plan().asr==='gemini') ? {hangLongMs:1000, hangShortMs:400, softMs:7000, hardSoftMs:14000, maxMs:20000} : {}; }
 
 /* ================= File de traitement ================= */
 function enqueue(e, runner){ R.queue.push({e:e, run:runner}); pump(); }
@@ -887,6 +1137,11 @@ function pump(){
       Promise.resolve().then(function(){ return job.run(e); }).then(function(){ finishEntry(e); }, function(err){
         e.status = 'error'; e.err = err && err.code ? err : SErr('parse', {detail:String(err && err.message || err).slice(0,200)});
         paintEntry(e);
+        if(isDayQuota(e.err)){
+          paintBanner();
+          // Plus aucun moteur ne peut écouter aujourd'hui : inutile de laisser le micro ouvert.
+          if(R.listening && plan().asr==='gemini'){ stopListening(); toast('Écoute arrêtée. '+errMsg(e.err)); }
+        }
       }).then(function(){ R.running--; var lag = R.queue.length>=4; if(lag!==R.lag){ R.lag = lag; paintBanner(); } paintListen(); pump(); });
     })(R.queue.shift());
   }
@@ -960,9 +1215,10 @@ function paintListen(){
   btn.classList.toggle('on', R.listening);
   bar.hidden = !R.listening;
   if(!R.listening){ $('#meterFill').style.width = '0%'; return; }
-  var waiting = R.queue.length + R.running, txt;
+  var waiting = R.queue.length + R.running, txt, hold = R.hold ? Math.ceil((R.hold.until-Date.now())/1000) : 0;
   if(R.speaking && !S.opts.headphones) txt = 'Écoute suspendue pendant la lecture';
   else if(R.speechMs>0) txt = 'Parole… '+fmtSec(R.speechMs);
+  else if(hold>0) txt = 'Pause demandée par Gemini\u00a0: reprise dans '+hold+' s';
   else if(waiting>0) txt = waiting>1 ? 'Traitement de '+waiting+' passages' : 'Traitement d’un passage';
   else txt = 'J’écoute';
   $('#listenState').textContent = txt;
@@ -1015,6 +1271,7 @@ var MIC_ERR = {NotAllowedError:'Micro refusé. Autorisez le micro pour ce site d
 function startListening(){
   if(R.listening || R.starting) return;
   if(!plan().asr){ toast('Reliez d’abord un moteur d’écoute dans Réglages.'); location.hash = '#reglages'; return; }
+  if(plan().asr==='gemini' && Gemini.exhausted()){ toast(errMsg(Gemini.dayError())); paintBanner(); return; }
   if(!navigator.mediaDevices || !window.AudioWorkletNode){ toast('Ce navigateur ne permet pas l’écoute en direct.'); return; }
   R.starting = true;
   var tab = S.source==='tab' && navigator.mediaDevices.getDisplayMedia;
@@ -1033,7 +1290,7 @@ function startListening(){
     L.sink = L.ac.createGain(); L.sink.gain.value = 0;
     L.src.connect(L.node); L.node.connect(L.sink); L.sink.connect(L.ac.destination);
     L.energy = makeEnergyVad(); L.pending = []; L.neural = !!Vad.session; Vad.reset();
-    L.seg = makeSegmenter(onSegment, function(state, ms){ var was = R.speechMs; R.speechMs = state==='speech' ? ms : 0; if((was>0)!==(R.speechMs>0) || (ms%320)<FRAME_MS) paintListen(); });
+    L.seg = makeSegmenter(onSegment, function(state, ms){ var was = R.speechMs; R.speechMs = state==='speech' ? ms : 0; if((was>0)!==(R.speechMs>0) || (ms%320)<FRAME_MS) paintListen(); }, segOptions());
     L.node.port.onmessage = function(ev){ onFrame(ev.data); };
     R.listening = true; R.starting = false;
     if(L.ac.state==='suspended') L.ac.resume();
@@ -1115,15 +1372,19 @@ function bindSettings(){
     el.addEventListener('change', function(){
       var v = el.value.trim();
       if(id==='sUrl' && v && !/^https?:\/\//i.test(v)){ v = 'https://'+v; el.value = v; }
-      C[fields[id]] = v; if(id==='sUrl' || id==='sTok') C.serverInfo = null; saveKeys(); paintBanner(); paintSettings();
+      C[fields[id]] = v; if(id==='sUrl' || id==='sTok') C.serverInfo = null; if(id==='gKey'){ C.geminiModels = null; Gemini.reset(); } saveKeys(); paintBanner(); paintSettings();
     });
   });
   $('#gTest').addEventListener('click', function(){
     if(!C.geminiKey){ setStatus('#gStatus', 'bad', 'Saisissez d’abord la clé.'); return; }
     setStatus('#gStatus', '', 'Vérification…');
-    Gemini.pickModel().then(function(r){ return Gemini.generate([{text:'Reply with the single word: ok'}], null, 20000).then(function(){ return r; }); })
-      .then(function(r){ setStatus('#gStatus', 'ok', 'Clé acceptée. Modèle utilisé : '+r.model+'.'); paintBanner(); },
-            function(err){ setStatus('#gStatus', 'bad', errMsg(err)+(err.detail ? ' — '+err.detail : '')); });
+    // Vérification complète : modèles ouverts à la clé, oubli des pauses notées, puis une courte demande réelle.
+    Gemini.reset();
+    var wait = {onHold:function(until){ if(until) setStatus('#gStatus', '', 'Pause demandée par Gemini\u00a0: nouvel essai dans '+Math.ceil((until-Date.now())/1000)+' s…'); }};
+    Gemini.discover().then(function(){ return Gemini.generate([{text:'Reply with the single word: ok'}], null, 20000, wait); })
+      .then(function(){ setStatus('#gStatus', 'ok', 'Clé acceptée. Modèle utilisé\u00a0: '+Gemini.last+'.'); },
+            function(err){ setStatus('#gStatus', 'bad', errMsg(err)+(err.detail ? ' — '+err.detail : '')+(isDayQuota(err) ? ' '+quotaAdvice(err) : '')); })
+      .then(function(){ paintBanner(); paintSettings(); });
   });
   $('#cTest').addEventListener('click', function(){
     if(!C.claudeKey){ setStatus('#cStatus', 'bad', 'Saisissez d’abord la clé.'); return; }
@@ -1139,7 +1400,7 @@ function bindSettings(){
     Server.health().then(function(i){ setStatus('#sStatus', 'ok', 'Serveur joint. Voix : '+i.asr+'. Traduction locale : '+(i.mt || 'non installée')+'.'); paintBanner(); paintSettings(); },
       function(err){ setStatus('#sStatus', 'bad', errMsg(err)+(err.detail ? ' — '+err.detail : '')); });
   });
-  ['engine','translator'].forEach(function(k){ var el = $('#opt-'+k); el.value = S[k]; el.addEventListener('change', function(){ S[k] = el.value; save(); paintBanner(); paintSettings(); }); });
+  ['engine','translator','geminiMode'].forEach(function(k){ var el = $('#opt-'+k); el.value = S[k]; el.addEventListener('change', function(){ S[k] = el.value; save(); paintBanner(); paintSettings(); }); });
   Object.keys(S.opts).forEach(function(k){
     var el = $('#opt-'+k); if(!el) return; el.checked = S.opts[k];
     el.addEventListener('change', function(){
@@ -1148,7 +1409,7 @@ function bindSettings(){
     });
   });
   $('#btnForgetKeys').addEventListener('click', function(){
-    Object.keys(C).forEach(function(k){ C[k] = k==='serverInfo' ? null : ''; }); saveKeys();
+    Object.keys(C).forEach(function(k){ C[k] = (k==='serverInfo' || k==='geminiModels') ? null : ''; }); saveKeys(); Gemini.reset(); try{ localStorage.removeItem(QKEY); }catch(_){}
     ['gKey','cKey','sUrl','sTok'].forEach(function(id){ $('#'+id).value = ''; }); ['#gStatus','#cStatus','#sStatus'].forEach(function(id){ setStatus(id, '', ''); });
     paintBanner(); paintSettings(); toast('Clés et adresse effacées de cet appareil.');
   });
@@ -1172,6 +1433,7 @@ function paintSettings(){
   var standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   $('#btnInstall').hidden = !R.installEvt;
   $('#installState').textContent = standalone ? 'Sauti est installée sur cet appareil.' : R.installEvt ? '' : 'Sur Android (Chrome) : menu ⋮ puis « Installer l’application ». Sur iPhone (Safari) : bouton Partager puis « Sur l’écran d’accueil ».';
+  $('#gUsage').textContent = quotaText();
   $('#version').textContent = 'Version '+BUILD.version+' · '+BUILD.date;
 }
 
@@ -1183,7 +1445,7 @@ function paintBench(){
     var e = r.e, head = h('div', {class:'bench-head'}, h('strong', {text:r.s.name}), h('span', {class:'num', text:fmtSec(r.s.dur*1000)}));
     var row = h('div', {class:'bench-row'}, head);
     if(!e || e.status==='wait') append(head, h('span', {text:'en attente'}));
-    else if(e.status==='asr' || e.status==='mt') append(head, h('span', {text:e.status==='asr' ? 'transcription…' : 'traduction…'}));
+    else if(e.status==='asr' || e.status==='mt') append(head, h('span', {text:holdText(e) || (e.status==='asr' ? 'transcription…' : 'traduction…')}));
     else if(e.status==='error') append(row, h('p', {class:'err', text:errMsg(e.err)+(e.err && e.err.detail ? ' ('+e.err.detail+')' : '')}));
     else if(e.status==='void') append(row, h('p', {class:'err', text:'Aucune parole reconnue dans cet extrait.'}));
     else{
@@ -1242,7 +1504,7 @@ function showView(){
   $('#main').scrollTop = 0;
 }
 function init(){
-  load();
+  load(); loadQuota();
   $('#btnListen').addEventListener('click', function(){ if(R.listening) stopListening(); else startListening(); });
   $('#btnMine').addEventListener('click', function(){ openPicker('mine'); });
   $('#btnOther').addEventListener('click', function(){ openPicker('other'); });
@@ -1277,7 +1539,8 @@ function init(){
   window.SautiTest = {S:S, C:C, R:R, L:L, Vad:Vad, Sounds:Sounds, BS:BS, plan:plan, planText:planText, makeSegmenter:makeSegmenter, makeEnergyVad:makeEnergyVad,
     similarity:similarity, wavBlob:wavBlob, parseWav:parseWav, buildTextPrompt:buildTextPrompt, buildAudioPrompt:buildAudioPrompt, newEntry:newEntry, ctxNow:ctxNow,
     resolveTarget:resolveTarget, paintTimeline:paintTimeline, paintBanner:paintBanner, paintSettings:paintSettings, onSegment:onSegment, onSounds:onSounds, onFrame:onFrame, saveKeys:saveKeys, save:save,
-    normLang:normLang, nums:nums, diffNums:diffNums, parseTagged:parseTagged, LANGS:LANGS, BUILD:BUILD};
+    normLang:normLang, nums:nums, diffNums:diffNums, parseTagged:parseTagged, LANGS:LANGS, BUILD:BUILD,
+    Q:Q, Gemini:Gemini, segOptions:segOptions, nextReset:nextReset, geminiQuota:geminiQuota, quotaText:quotaText};
 }
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', init); else init();
 
